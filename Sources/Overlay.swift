@@ -201,6 +201,11 @@ final class OverlayController {
       flag.window.setFrame(frame, display: true)
     }
     if !flag.window.isVisible {
+      // macOS may drop the backing store of a window that was ordered out (after sleep or a
+      // display change), and showing it again at the same frame doesn't redraw it: the window
+      // is on screen but empty. Draw it again every time it comes back.
+      flag.view.needsDisplay = true
+      flag.window.displayIfNeeded()
       flag.window.alphaValue = fadeIn ? 0 : 1
       flag.window.orderFrontRegardless()
       if fadeIn {
