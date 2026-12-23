@@ -74,7 +74,12 @@ Names are stored in `~/Library/Preferences/com.jrp.SpaceNames.plist`, keyed by e
 
 - The selection band color is fixed to Mission Control's default blue (`#3B99FC`).
 - Flags may lag slightly while Mission Control animates open/closed or while you drag desktops.
-- Apple could change how the Dock describes Mission Control in a future macOS version.
+- Apple could change how Mission Control is described to Accessibility in a future macOS version.
+  macOS 27 already moved it from the Dock to the WindowManager process; SpaceNames reads both.
+- On macOS 27 names appear once the Spaces bar has expanded (pointer at the top edge).
+- "Replace Desktop Labels" (on by default) covers macOS's "Desktop N" caption with a black name
+  label. Matching the blurred background exactly would need Screen Recording, which SpaceNames
+  doesn't ask for. Turn it off to get the flag under the thumbnail instead.
 
 ## Build from source
 

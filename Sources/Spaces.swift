@@ -1,13 +1,17 @@
 import Cocoa
 
 /// One Space as macOS orders it on a display (same order as the Mission Control bar).
-struct Space {
+struct Space: Equatable {
   /// Stable identifier used to store the custom name.
   let key: String
   /// The "Desktop N" number macOS shows; nil for full-screen app spaces.
   let desktopNumber: Int?
 
-  var defaultTitle: String { desktopNumber.map { "Desktop \($0)" } ?? "Full-screen app" }
+  /// Matches the caption Mission Control shows ("Desktop N", "Schreibtisch N" in German).
+  var defaultTitle: String { desktopNumber.map { "\(Self.desktopWord) \($0)" } ?? "Full-screen app" }
+
+  private static let desktopWord =
+    Locale.preferredLanguages.first?.hasPrefix("de") == true ? "Schreibtisch" : "Desktop"
 }
 
 struct DisplaySpaces {
@@ -44,8 +48,12 @@ enum Spaces {
 }
 
 extension NSScreen {
+  var displayID: CGDirectDisplayID? {
+    deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+  }
+
   var displayUUID: String? {
-    guard let number = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+    guard let number = displayID,
           let uuid = CGDisplayCreateUUIDFromDisplayID(number)?.takeRetainedValue() else { return nil }
     return CFUUIDCreateString(nil, uuid) as String
   }
@@ -54,6 +62,21 @@ extension NSScreen {
   var axFrame: CGRect {
     let primaryHeight = NSScreen.screens.first?.frame.height ?? frame.height
     return CGRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height)
+  }
+}
+
+/// How names appear in Mission Control, set from the menu bar menu.
+enum OverlaySettings {
+  static let replaceLabelKey = "replaceDesktopLabel"
+
+  static func registerDefaults() {
+    UserDefaults.standard.register(defaults: [replaceLabelKey: true])
+  }
+
+  /// Cover macOS's "Desktop N" caption with the name instead of hanging a flag below it.
+  static var replacesLabel: Bool {
+    get { UserDefaults.standard.bool(forKey: replaceLabelKey) }
+    set { UserDefaults.standard.set(newValue, forKey: replaceLabelKey) }
   }
 }
 

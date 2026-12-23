@@ -11,11 +11,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private let renameWindow = RenameWindowController()
   private let loginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLoginItem), keyEquivalent: "")
   private let bannerItem = NSMenuItem(title: "Show Name When Switching", action: #selector(toggleBanner), keyEquivalent: "")
+  private let replaceLabelItem = NSMenuItem(title: "Replace Desktop Labels", action: #selector(toggleReplaceLabel), keyEquivalent: "")
   private var opacityItems: [NSMenuItem] = []
   private var durationItems: [NSMenuItem] = []
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     SwitchBannerSettings.registerDefaults()
+    OverlaySettings.registerDefaults()
     statusItem.button?.image = NSImage(systemSymbolName: "flag", accessibilityDescription: "Space Names")
 
     opacityItems = Self.opacities.map { value in
@@ -32,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let menu = NSMenu()
     menu.delegate = self
     menu.addItem(withTitle: "Rename Desktops…", action: #selector(showRenameWindow), keyEquivalent: ",")
+    menu.addItem(.separator())
+    menu.addItem(replaceLabelItem)
     menu.addItem(.separator())
     menu.addItem(bannerItem)
     menu.addItem(submenuItem("Name Opacity", items: opacityItems))
@@ -64,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func menuWillOpen(_ menu: NSMenu) {
     loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     bannerItem.state = SwitchBannerSettings.isEnabled ? .on : .off
+    replaceLabelItem.state = OverlaySettings.replacesLabel ? .on : .off
     for item in opacityItems {
       item.state = item.representedObject as? Double == SwitchBannerSettings.opacity ? .on : .off
     }
@@ -74,6 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   @objc private func showRenameWindow() {
     renameWindow.show()
+  }
+
+  @objc private func toggleReplaceLabel() {
+    OverlaySettings.replacesLabel.toggle()
   }
 
   @objc private func toggleBanner() {

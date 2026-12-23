@@ -20,6 +20,11 @@ final class FlagView: NSView {
     didSet { if isSelected != oldValue { needsDisplay = true } }
   }
 
+  /// Covers macOS's caption instead of hanging below the thumbnail: fully rounded, no band.
+  var isLabel = false {
+    didSet { if isLabel != oldValue { needsDisplay = true } }
+  }
+
   /// Rect open at the top with rounded bottom corners (view is not flipped: y = 0 is the bottom).
   private static func flagPath(_ rect: NSRect, radius r: CGFloat) -> NSBezierPath {
     let path = NSBezierPath()
@@ -35,6 +40,12 @@ final class FlagView: NSView {
 
   override func draw(_ dirtyRect: NSRect) {
     var flagRect = bounds
+    if isLabel {
+      NSColor.black.setFill()
+      NSBezierPath(roundedRect: bounds, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius).fill()
+      drawText(in: bounds)
+      return
+    }
     if isSelected {
       // Band ring concentric with the flag; the 1pt gap stays transparent like Mission Control's.
       let outset = Self.bandOutset
@@ -50,7 +61,10 @@ final class FlagView: NSView {
 
     NSColor.black.setFill()
     Self.flagPath(flagRect, radius: Self.cornerRadius).fill()
+    drawText(in: flagRect)
+  }
 
+  private func drawText(in flagRect: NSRect) {
     let style = NSMutableParagraphStyle()
     style.alignment = .center
     style.lineBreakMode = .byTruncatingTail
@@ -122,16 +136,32 @@ final class OverlayController {
     var shown = Set<String>()
 
     for bar in bars {
-      guard let screen = NSScreen.screens.first(where: { $0.axFrame.integral == bar.displayFrame.integral }),
-            let uuid = screen.displayUUID else { continue }
+      guard let screen = Self.screen(for: bar), let uuid = screen.displayUUID else { continue }
       // With "Displays have separate Spaces" off there is a single entry for all displays.
       guard let display = cachedSpaces.first(where: { $0.displayUUID == uuid })
               ?? (cachedSpaces.count == 1 ? cachedSpaces[0] : nil),
             display.spaces.count == bar.buttonFrames.count else { continue }
 
+      // macOS 27 parks the thumbnails above the screen while the bar is collapsed; show the
+      // names once the bar has expanded and the thumbnails (with their captions) are visible.
+      if bar.buttonFrames.contains(where: { $0.minY < bar.displayFrame.minY - 1 }) { continue }
+      let replaceLabel = OverlaySettings.replacesLabel
+      let aspect = screen.frame.width / max(screen.frame.height, 1)
+
       for (index, (space, button)) in zip(display.spaces, bar.buttonFrames).enumerated() {
         guard let name = NameStore.shared.name(for: space.key) else { continue }
-        let selected = index == bar.selectedIndex
+        if replaceLabel {
+          // The caption is the strip of the tile below the thumbnail (which has the display's
+          // aspect ratio). Cover it edge to edge, flush with the thumbnail's width.
+          let caption = min(max(button.height - button.width / aspect, 14), 32)
+          let frame = NSRect(x: button.minX, y: primaryHeight - button.maxY,
+                             width: button.width, height: caption)
+          show(name, key: space.key, frame: frame, selected: false, label: true, fadeIn: fadeIn)
+          shown.insert(space.key)
+          continue
+        }
+        // Without a selection in the tree, the display's current space carries the band.
+        let selected = bar.selectedIndex.map { $0 == index } ?? (space.key == display.currentKey)
         var frame = NSRect(x: button.minX, y: primaryHeight - button.maxY - FlagView.height,
                            width: button.width, height: FlagView.height)
         if selected {
@@ -140,7 +170,7 @@ final class OverlayController {
           frame = NSRect(x: frame.minX - outset, y: frame.minY - outset,
                          width: frame.width + 2 * outset, height: frame.height + outset)
         }
-        show(name, key: space.key, frame: frame, selected: selected, fadeIn: fadeIn)
+        show(name, key: space.key, frame: frame, selected: selected, label: false, fadeIn: fadeIn)
         shown.insert(space.key)
       }
     }
@@ -150,14 +180,32 @@ final class OverlayController {
     }
   }
 
-  private func show(_ name: String, key: String, frame: NSRect, selected: Bool, fadeIn: Bool) {
+  /// The screen a Spaces bar belongs to: by display ID when the tree has one, else by frame.
+  private static func screen(for bar: SpacesBar) -> NSScreen? {
+    if let id = bar.displayID, let screen = NSScreen.screens.first(where: { $0.displayID == id }) {
+      return screen
+    }
+    if let screen = NSScreen.screens.first(where: { $0.axFrame.integral == bar.displayFrame.integral }) {
+      return screen
+    }
+    let center = CGPoint(x: bar.displayFrame.midX, y: bar.displayFrame.midY)
+    return NSScreen.screens.first { $0.axFrame.contains(center) }
+  }
+
+  private func show(_ name: String, key: String, frame: NSRect, selected: Bool, label: Bool, fadeIn: Bool) {
     let flag = flags[key] ?? makeFlag(key: key)
     flag.view.text = name
     flag.view.isSelected = selected
+    flag.view.isLabel = label
     if flag.window.frame != frame {
       flag.window.setFrame(frame, display: true)
     }
     if !flag.window.isVisible {
+      // macOS may drop the backing store of a window that was ordered out (after sleep or a
+      // display change), and showing it again at the same frame doesn't redraw it: the window
+      // is on screen but empty. Draw it again every time it comes back.
+      flag.view.needsDisplay = true
+      flag.window.displayIfNeeded()
       flag.window.alphaValue = fadeIn ? 0 : 1
       flag.window.orderFrontRegardless()
       if fadeIn {
